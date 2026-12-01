@@ -8,6 +8,14 @@ The same repository also holds the public website `svashtahome.com` and its smal
 
 ![Form Penawaran Harga with an approved price request](docs/screenshots/form-penawaran-harga.png)
 
+## At a glance
+
+- **What it is:** Back-office ERP for a furniture maker: quotations to delivery orders, multi-location FIFO inventory, manufacturing module.
+- **Stack:** PHP 8 (procedural, no framework), MySQL/MariaDB, vanilla JS, FPDF/FPDI, own XLSX reader and writer, GitHub Actions FTP deploy.
+- **My role:** Built alone: process mapping with the client, data model, code, deployment.
+- **How it was built:** 25 of 26 commits were made with Claude Code (Anthropic's AI coding agent) and carry its co-author tag. I set the requirements, then reviewed, tested and shipped each change.
+- **Period:** Jul – Nov 2026.
+
 ## The problem it solves
 
 Before this, forms such as the delivery note were filled in by hand (the code keeps "the printed format used manually so far"), and a price request, its approval and the invoices that follow were separate documents. Stock sits in more than one place: own warehouses and goods left at vendors (`find_or_create_vendor_warehouse()` in `stock.php`). Without one ledger there is no reliable count or cost per unit per location.
