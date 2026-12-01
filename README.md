@@ -13,7 +13,7 @@ The same repository also holds the public website `svashtahome.com` and its smal
 - **What it is:** Back-office ERP for a furniture maker: quotations to delivery orders, multi-location FIFO inventory, manufacturing module.
 - **Stack:** PHP 8 (procedural, no framework), MySQL/MariaDB, vanilla JS, FPDF/FPDI, own XLSX reader and writer, GitHub Actions FTP deploy.
 - **My role:** Built alone: process mapping with the client, data model, code, deployment.
-- **How it was built:** 25 of 26 commits were made with Claude Code (Anthropic's AI coding agent) and carry its co-author tag. I set the requirements, then reviewed, tested and shipped each change.
+- **How it was built:** 25 of the 26 commits made before the 1 Dec 2026 README update were made with Claude Code (Anthropic's AI coding agent) and carry its co-author tag. I set the requirements, then reviewed, tested and shipped each change.
 - **Period:** Jul – Nov 2026.
 
 ## The problem it solves
