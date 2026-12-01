@@ -13,8 +13,24 @@ The same repository also holds the public website `svashtahome.com` and its smal
 - **What it is:** Back-office ERP for a furniture maker: quotations to delivery orders, multi-location FIFO inventory, manufacturing module.
 - **Stack:** PHP 8 (procedural, no framework), MySQL/MariaDB, vanilla JS, FPDF/FPDI, own XLSX reader and writer, GitHub Actions FTP deploy.
 - **My role:** Built alone: process mapping with the client, data model, code, deployment.
-- **How it was built:** 25 of the 26 commits made before the 1 Dec 2026 README update were made with Claude Code (Anthropic's AI coding agent) and carry its co-author tag. I set the requirements, then reviewed, tested and shipped each change.
+- **How it was built:** 24 of the 25 commits made before the 1 Dec 2026 README update were made with Claude Code (Anthropic's AI coding agent) and carry its co-author tag. I set the requirements, then reviewed, tested and shipped each change.
 - **Period:** Jul – Nov 2026.
+
+The public site in `svashtahome/` is built on Reign, a commercial Bootstrap template; its demo pages are still in `svashtahome/homes/`. The back office, the CMS and the PHP pages that read the CMS database are written for this project.
+
+## Timeline
+
+From the commit history of this repo (files with client data were removed from history on 1 Dec 2026; the code history is intact).
+
+| Date | What changed |
+|---|---|
+| 31 Jul 2026 | Backup of the existing back office, public site and ERP base imported as the starting point |
+| 1 Sep 2026 | Master User gets a location field; Staff Admin and Staff Gudang roles; Master Barang gets its own permission |
+| 4 Sep 2026 | GitHub Actions deploy to cPanel over FTPS; one-time migration for the manufacturing approval, QC and billing tables |
+| 24 Sep 2026 | Form Penawaran Harga gets approval, QC file uploads and down payment / final payment billing |
+| 5–6 Oct 2026 | Public site reworked from the client's Canva notes (hero, services carousel, contact, product list), deploy extended to website, CMS and shared code |
+| 6 Oct 2026 | Live site rolled back to before the Canva batch; the work moved to the `website-canva` branch |
+| 16 Oct 2026 | Setup guide for moving to another machine |
 
 ## The problem it solves
 
