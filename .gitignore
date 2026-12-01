@@ -23,3 +23,8 @@ doc/
 # dan data customer). Pola ini cuma kena file .sql di root; skema & migrasi di
 # folder sql/ tetap ikut ter-commit seperti biasa.
 /*.sql
+
+# Upload situs publik & CMS — cuma ada di server (deploy.yml juga mengecualikannya)
+svashtahome/uploads/*
+!svashtahome/uploads/.htaccess.example
+svashtahome-cms/uploads/

@@ -1,55 +1,201 @@
 # Mirjov Backoffice ERP
 
-Backoffice ERP internal buat **Mirjov Karunia Abadi** — PHP prosedural (tanpa framework) + MySQL, di-hosting di cPanel shared hosting (`backoffice.svashtahome.com`).
+Bahasa Indonesia: [README.id.md](README.id.md)
 
-Awalnya modul-modul umum ERP (Penawaran, Invoicing, PO, SPK, Penerimaan Barang, Delivery Order, Kuitansi), lalu ditambahin satu grup modul baru **Manufaktur** yang jadi fokus pengembangan saat ini: Form Penawaran Harga, Form Purchase Order (Product Series), Form Surat Jalan, Form Label, Inventory (stok multi-lokasi dengan FIFO costing), dan Input Saldo Awal.
+An internal ERP backoffice for Mirjov, a furniture business behind the Svashta Home brand that has pieces built by partner factories. It covers the paperwork from a price request to the factory through delivery: quotations, invoices, purchase orders, work orders (SPK), goods receipts, delivery notes (surat jalan), shipping labels and multi-location inventory with FIFO costing.
 
-## Struktur folder
+The same repository also holds the public website `svashtahome.com` and its small CMS. All three are plain procedural PHP on MySQL, deployed by FTP to a cPanel shared host.
+
+![Form Penawaran Harga with an approved price request](docs/screenshots/form-penawaran-harga.png)
+
+## The problem it solves
+
+Before this, forms such as the delivery note were filled in by hand (the code keeps "the printed format used manually so far"), and a price request, its approval and the invoices that follow were separate documents. Stock sits in more than one place: own warehouses and goods left at vendors (`find_or_create_vendor_warehouse()` in `stock.php`). Without one ledger there is no reliable count or cost per unit per location.
+
+The backoffice puts each step in one place and keeps the link between documents:
+
+- A price request (Form Penawaran Harga) is created by the brand side ("MJ" in the code), priced line by line by the factory side ("MMT"), then approved by MJ. Only an approved request can be billed for a down payment, and the final payment stays locked until six QC files are uploaded.
+- Every stock movement is a row in one ledger, so stock per location and the cost of goods come from the same data.
+- Document numbers follow the formats the team already printed by hand, for example `0001-MJ-XII-26` and `0001/SJ/MJ/XII/26`.
+
+## Who uses it
+
+- **Owner**: sees everything, manages roles and users.
+- **Admin and warehouse staff**: roles are per organization, with a permission matrix per module (view, create, edit, delete, print). Staff can be pinned to one warehouse and then only see and post documents for that location.
+- **Factory side**: fills prices, timelines and remarks on price-request lines and uploads QC files.
+
+## Main features
+
+Manufaktur module group (the current focus of development):
+
+- **Form Penawaran Harga**: price request with spec per line (size, material, finishing, wood, top coat, deadline). The factory fills cost components per line (frame, finishing, components, packaging, QC, other). Approval is stored with who and when. Down payment and final payment invoices hang off the document; the final payment checks for 6 required QC uploads (`MP_QC_TYPES` in `manufaktur-penawaran.php`).
+- **Form Product Series (PO)**: purchase order to a vendor with per-line components and attachments.
+- **Form Surat Jalan**: delivery note to a customer or a transfer to another warehouse. Saving a new one consumes stock FIFO from the source warehouse; a transfer books the same cost into the target warehouse.
+- **Form Label**: printable shipping labels with fragile / handle-with-care / keep-dry icons.
+- **Inventory report**: stock and value per location and category, drill-down per product, a stock card that links every movement back to its source document, Excel export with product photos.
+- **Input Saldo Awal**: opening stock per location, typed in or uploaded from the same `.xlsx` the export produces.
+- PDF and print views for price requests, POs, delivery notes and labels.
+
+Older general modules: quotations with product tiers and bill of materials, invoices with DP or full payment, purchase orders, SPK work orders that consume materials, goods receipts, delivery orders, receipts (kuitansi), master data, a kanban view of the product master, and a project flow page.
+
+| Inventory per location | Stock card with source documents | Delivery note |
+|---|---|---|
+| ![Inventory report](docs/screenshots/inventory-report.png) | ![Product info and stock card](docs/screenshots/product-info-kartu-stok.png) | ![Form Surat Jalan](docs/screenshots/form-surat-jalan.png) |
+
+Screenshots were taken on a local copy with fictional data (see [Run it locally](#run-it-locally)).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph clients[Browser]
+        U[Staff and owner]
+        V[Website visitor]
+        A[CMS admin]
+    end
+
+    subgraph host[cPanel shared host]
+        BO["backoffice.svashtahome.com/<br/>51 PHP pages"]
+        BS["backoffice-shared/<br/>auth, db, stock, xlsx<br/>(outside webroot)"]
+        WEB["svashtahome/<br/>public site"]
+        CMS["svashtahome-cms/<br/>admin panel"]
+        SH["shared/<br/>config, db, upload<br/>(outside webroot)"]
+        DB1[(Backoffice DB)]
+        DB2[(CMS DB)]
+    end
+
+    GH[GitHub Actions<br/>FTPS deploy on push to main]
+
+    U --> BO --> BS --> DB1
+    V --> WEB --> SH --> DB2
+    A --> CMS --> SH
+    GH -. uploads .-> BO & BS & WEB & CMS & SH
+```
+
+Request flow inside the backoffice: every page `require`s `includes/header.php`, which loads `backoffice-shared/auth.php`. That file starts the session, checks login and the active organization, and exposes `require_module_access()`. The page then handles its own POST actions (each one checks the CSRF token and the permission for that action) and renders HTML. There is no router, no framework and no Composer.
+
+The price-request flow, as coded in `manufaktur-penawaran.php`:
+
+```mermaid
+stateDiagram-v2
+    [*] --> draft: MJ creates request with specs
+    draft --> draft: MMT fills cost lines and timeline
+    draft --> diproses: MJ approves (approved_by, approved_at)
+    diproses --> diproses: Tagihan DP allowed
+    diproses --> diproses: MMT uploads 6 QC files, Tagihan Pelunasan unlocked
+    diproses --> selesai: status set by hand
+    draft --> void
+    diproses --> void
+```
+
+Status values in the code: `draft`, `diajukan`, `diproses`, `selesai`, `void`. Approval moves the document to `diproses`; the other changes are made from a dropdown.
+
+## Data model
+
+The backoffice database is multi-tenant: every business table carries `organization_id`.
+
+```mermaid
+erDiagram
+    users ||--o{ user_organization_roles : "member of"
+    organizations ||--o{ user_organization_roles : has
+    roles ||--o{ user_organization_roles : grants
+    roles ||--o{ role_module_access : "can view/create/edit/delete/print"
+    organizations ||--o{ warehouses : owns
+    organizations ||--o{ products : owns
+    organizations ||--o{ doc_counters : "numbering per type and year"
+    products ||--o{ stock_ledger : moves
+    warehouses ||--o{ stock_ledger : holds
+    manufaktur_penawaran ||--o{ manufaktur_penawaran_lines : has
+    manufaktur_penawaran_lines ||--o{ manufaktur_penawaran_line_prices : "cost components"
+    manufaktur_penawaran ||--o{ manufaktur_penawaran_qc : "QC files"
+    manufaktur_penawaran ||--o{ manufaktur_tagihan : "DP / pelunasan"
+    manufaktur_surat_jalan ||--o{ manufaktur_surat_jalan_lines : has
+    stock_opening_balance ||--o{ stock_opening_balance_lines : has
+    quotations ||--o{ quotation_lines : has
+    invoices ||--o{ invoice_lines : has
+    purchase_orders ||--o{ po_lines : has
+```
+
+`stock_ledger` is the only source of stock. Each `in` row keeps `qty_remaining` and `unit_cost`; an `out` consumes the oldest `in` rows first and stores the weighted cost it took. `ref_type` + `ref_id` point back to the document (`opening_balance`, `goods_receipt`, `delivery_order`, `spk_material`, `manufaktur_surat_jalan`).
+
+Schema sources in `sql/`: `wujud-erp-schema-DEPLOY-READY.sql` (structure dump, 32 tables, the most complete file), the older `backoffice-schema*.sql` and `backoffice-ALL-COMBINED.sql`, dated migrations, and `schema.sql` for the CMS. See [Limitations](#limitations) for what is missing.
+
+## Stack
+
+- PHP 8 (procedural), PDO with real prepared statements (`ATTR_EMULATE_PREPARES = false`)
+- MySQL / MariaDB, InnoDB, `utf8mb4`
+- Vanilla JS (`assets/js/app.js`, 127 lines) and one CSS file (283 lines)
+- FPDF + FPDI vendored under `vendor-lite/` for PDFs
+- Own `.xlsx` writer and reader on top of `ZipArchive`, `GD` and `SimpleXML`
+- GitHub Actions + `SamKirkland/FTP-Deploy-Action` over FTPS to cPanel
+
+## Repository layout
 
 ```
-backoffice-shared/          Kode & config yang di-share, DILUAR webroot subdomain
-  config.php                 Kredensial database ASLI — TIDAK di-commit (lihat Setup)
-  config.example.php          Template config.php, aman di-commit
-  config.local.example.php    Template buat dev lokal (php -S), aman di-commit
-  db.php                      Koneksi PDO singleton
-  auth.php                    Session, login, multi-tenant org/role, CSRF, lokasi restriction
-  modules.php                 Daftar modul (MODULES const) buat matrix akses & sidebar
-  stock.php                   Helper FIFO stock ledger (consume/available per lokasi)
-  doc_number.php               -
-  image_upload.php            Resize & simpan foto produk
-  xlsx_writer.php             Penulis .xlsx MINIMAL dari nol (ZipArchive+GD, gak ada Composer)
-  xlsx_reader.php             Pembaca .xlsx pasangannya (buat upload template Saldo Awal)
-  label_icons.php             SVG ikon fragile/handle-with-care/keep-dry buat print label
-  material_request.php        -
-
-backoffice.svashtahome.com/  Webroot subdomain — semua halaman .php + assets
-  includes/header.php          Layout (sidebar + topbar), support mode embed (popup/iframe)
-  includes/footer.php          Penutup layout
-  assets/css/app.css           Semua styling
-  assets/js/app.js             Combobox, modal, delete-form helper
-  manufaktur-*.php             Modul Manufaktur (Penawaran, PO, Surat Jalan, Label, Saldo Awal, dst)
-  master-barang-kanban.php     Master Barang kanban board (Kategori → Sub Kategori → Barang)
-  inventory-report.php         Laporan stok per lokasi, drill-down per kategori
-  products.php                 Master Barang form lengkap (spek/foto/harga/tier) — legacy view
-  warehouses.php, contacts.php, projects.php, ...   Master data
-  quotations.php, invoices.php, purchase-orders.php, spk.php, ...   Modul lama (non-Manufaktur)
+backoffice.svashtahome.com/   Backoffice webroot (51 PHP pages, assets, vendor-lite)
+backoffice-shared/            Backoffice code outside the webroot: auth, db, stock, xlsx, config
+svashtahome/                  Public website (theme HTML + PHP pages that read the CMS DB)
+svashtahome-cms/              CMS admin: homepage, products, projects, blog, orders, admins
+shared/                       Config, db and upload helpers for website + CMS
+sql/                          Schema dumps and migrations for both databases
+wujud-erp/                    Earlier ERP prototypes and architecture notes
+cms studio/, others doc/      Design handoff files and reference documents
+docs/                         Screenshots and local development files
 ```
 
-## Setup
+## Run it locally
 
-1. Copy `backoffice-shared/config.example.php` → `backoffice-shared/config.php`, isi kredensial database asli dari cPanel.
-2. Deploy `backoffice-shared/` **di luar** webroot (sejajar folder subdomain), dan `backoffice.svashtahome.com/` sebagai webroot subdomain-nya.
-3. Server butuh ekstensi PHP: `pdo_mysql`, `zip`, `gd`, `simplexml`, `dom`.
+Tested on macOS with PHP 8.3 and MariaDB 13.1 on 1 Dec 2026. Windows/XAMPP steps are in [DEV-SETUP.md](DEV-SETUP.md).
 
-Gak ada `composer install` / dependency eksternal — semua ditulis dari nol (termasuk `.xlsx` reader/writer) karena hosting-nya gak kasih akses Composer.
+The SQL in `sql/` alone does not produce a database the current code can use (see Limitations). `docs/local-dev/schema-patch.sql` fills the gap for local work only.
 
-## Arsitektur
+```bash
+git clone https://github.com/chunandika90/mirjov.git && cd mirjov
 
-Lihat [`DOKUMENTASI_ARSITEKTUR.md`](DOKUMENTASI_ARSITEKTUR.md) buat detail: multi-tenant org/role, matrix hak akses, stock ledger FIFO, dan konvensi kode yang dipakai konsisten di semua modul.
+# 1. Database
+mysql -u root -e "CREATE DATABASE mirjov_backoffice_local CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+mysql -u root mirjov_backoffice_local < sql/wujud-erp-schema-DEPLOY-READY.sql
+mysql -u root mirjov_backoffice_local < sql/2026-07-31-user-tax-fields.sql
+mysql -u root mirjov_backoffice_local < docs/local-dev/schema-patch.sql
+mysql -u root mirjov_backoffice_local < sql/2026-09-04-manufaktur-approval-qc-tagihan.sql
 
-## Konvensi cepat
+# 2. Config (both files are git-ignored)
+cp backoffice-shared/config.example.php backoffice-shared/config.php
+cp backoffice-shared/config.local.example.php backoffice-shared/config.local.php
+#    edit config.local.php: DB_NAME = mirjov_backoffice_local, your DB user/password,
+#    APP_URL = http://localhost:8092
 
-- Nomor dokumen: tabel `doc_counters` (per organisasi + tipe dokumen + tahun), pola `SELECT ... FOR UPDATE` biar aman dari race condition.
-- Soft-delete: kolom `deleted_by`/`deleted_at`, hampir gak ada hard-DELETE (kecuali data yang bener-bener gak direferensiin tabel lain).
-- CSRF: `csrf_field()` di tiap form, `require_csrf()` di tiap POST handler.
-- Combobox reusable (`initCombobox` di `app.js`) — ketik value baru otomatis bikin master record baru lewat pola `find_or_create_*()`.
+# 3. Start
+php -S localhost:8092 -t backoffice.svashtahome.com
+```
+
+4. Open `http://localhost:8092/register.php` and create an account. Registration creates an organization and an Owner role with full access.
+5. Optional demo data: `mysql -u root mirjov_backoffice_local < docs/local-dev/demo-data.sql` adds 2 warehouses, 3 categories, 7 products, 3 contacts and 2 projects (all fictional) to the newest organization. Then enter opening stock in **Input Saldo Awal** and create a **Form Surat Jalan** to see FIFO at work.
+
+What was checked on that run: all 31 list and form pages return 200 without PHP errors (`index.php` redirects); opening stock of 40 units at Rp 1,450,000 plus 30 at Rp 1,520,000, then a delivery note for 50, left 20 units and booked an out cost of Rp 1,464,000 per unit; creating a DP invoice before approval was refused; the final-payment invoice was refused while the QC files were missing (the unlocked path after upload was not tested); the price-request PDF, the inventory `.xlsx` export and the print views rendered. All 160 tracked PHP files pass `php -l`.
+
+The website and CMS run the same way with `shared/config.php` and the CMS database from DEV-SETUP (`php -S localhost:8090 -t svashtahome`, `php -S localhost:8091 -t svashtahome-cms`). The homepage falls back to built-in content when the CMS tables are empty.
+
+## Technical decisions visible in the code
+
+- **No framework, no Composer.** The host gives no shell access to install packages, so PDF comes from vendored FPDF/FPDI and Excel files from a hand-written reader and writer (`xlsx_writer.php`, 244 lines; `xlsx_reader.php`, 117 lines).
+- **Shared code and config outside the webroot.** `backoffice-shared/` and `shared/` sit next to the public folders, so `config.php` cannot be fetched by URL. `config.example.php` switches to `config.local.php` automatically under `php -S` or on `localhost`.
+- **One user, many organizations.** `users` is global; membership, role and an optional warehouse restriction live in `user_organization_roles`. The permission matrix is cached in the session on login or org switch.
+- **Ledger instead of a stock column.** Stock is always `SUM(qty_remaining)` from `stock_ledger`, which gives FIFO cost and a full audit trail per document.
+- **Race-safe numbering.** `doc_counters` is read with `SELECT ... FOR UPDATE` inside the transaction. Manufaktur PO uses type `MPO` because the column's case-insensitive collation would make `po` and `PO` share one counter.
+- **Snapshots on documents.** Product names, terms and invoice amounts are copied onto the document when it is created, so editing a master record later does not change issued paperwork.
+- **Soft delete.** Transactions and master data get `deleted_by` / `deleted_at`. Hard delete only happens after checking the row is not referenced by the older modules.
+- **Location lock enforced on the server.** For staff pinned to one warehouse, the form field is read-only in the UI and overwritten again in the POST handler.
+- **Hosting workarounds written down.** `auth.php` always calls `ob_start()` because the host's `output_buffering=4096` made redirects fail after the sidebar HTML; `DOKUMENTASI_ARSITEKTUR.md` also covers OPcache staleness on LiteSpeed.
+
+More detail: [DOKUMENTASI_ARSITEKTUR.md](DOKUMENTASI_ARSITEKTUR.md) (Indonesian).
+
+## Limitations
+
+- **The repo cannot rebuild the production database.** Of the 16 tables the Manufaktur pages use (including `stock_opening_balance`), only `manufaktur_penawaran_qc` and `manufaktur_tagihan` have a migration. The Master Barang tables (`product_categories`, `product_subcategories`, `product_photos`, `product_audit_log`), the `deleted_at` / `deleted_by` columns on almost every table, `roles.is_production_role`, `user_organization_roles.warehouse_id` and seven `products` columns are also missing. `docs/local-dev/schema-patch.sql` is a reconstruction from the code; the real structure has to be exported from the server and committed as a migration.
+- **No automated tests.** Checks are manual. A Playwright branch (`chore/playwright-e2e`) exists but is not merged.
+- **Public self-registration.** `register.php` lets anyone create a new organization. Data stays isolated per organization, but the page is open on the production host.
+- **Stock is consumed after the delivery note commits.** If a line has too little stock the note is still saved and a warning is shown, so the ledger and the paper can disagree until someone fixes it.
+- **Session-cached permissions.** A role or location change applies only after the user logs in again or switches organization.
+- **Manual one-off migrations.** Schema changes on the host are run through PHP pages (for example `manufaktur-migrate-qc-tagihan.php`, Owner-only with CSRF) that must be deleted afterwards.
+- **Deploy on every push to `main`.** There is no staging environment.

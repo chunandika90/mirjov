@@ -13,7 +13,7 @@ Tabel penghubungnya `user_organization_roles` (user_id + organization_id + role_
 
 ## 2. Matrix hak akses modul
 
-`MODULES` (const di `modules.php`) daftar 14 modul (10 modul umum + 4 modul Manufaktur). Tiap role punya baris di `role_module_access` per modul: `can_view`, `can_create`, `can_edit`, `can_delete`, `can_print`.
+`MODULES` (const di `modules.php`) daftar 15 modul (11 modul umum termasuk `master_barang` + 4 modul Manufaktur). Tiap role punya baris di `role_module_access` per modul: `can_view`, `can_create`, `can_edit`, `can_delete`, `can_print`.
 
 Dicek pakai:
 ```php
